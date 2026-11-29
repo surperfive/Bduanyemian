@@ -1,0 +1,102 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --color-deep-950: #09162d;
+  --color-deep-900: #0f2447;
+  --color-deep-800: #163363;
+  --color-deep-700: #1d4ed8;
+  --color-deep-600: #2563eb;
+  --color-cool-50: #f6f8fc;
+  --color-cool-100: #edf2f8;
+  --color-cool-200: #dce4f0;
+  --color-cool-300: #c4d0e2;
+  --color-cool-400: #8f9fb8;
+  --color-cool-500: #5c6e89;
+  --color-cool-600: #3c4d66;
+  --color-cool-800: #1b283d;
+  --color-cool-900: #0f172a;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    color: var(--color-cool-900);
+    background-color: #ebf0f7;
+    min-height: 100vh;
+    overflow-x: clip;
+  }
+
+  /* Atmospheric cool-gray & deep-blue frosted-glass canvas */
+  body {
+    background-image:
+      radial-gradient(ellipse 68% 55% at 8% 4%, rgba(37, 99, 235, 0.11), transparent 62%),
+      radial-gradient(ellipse 52% 48% at 92% 10%, rgba(15, 36, 71, 0.085), transparent 60%),
+      radial-gradient(ellipse 60% 50% at 50% 98%, rgba(59, 130, 246, 0.075), transparent 65%),
+      linear-gradient(180deg, #eff4fb 0%, #e7eef8 52%, #edf2f9 100%);
+    background-attachment: fixed;
+  }
+
+  button,
+  [role="button"] {
+    cursor: pointer;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #1d4ed8;
+    outline-offset: 2px;
+  }
+}
+
+/* Primary frosted-glass flat surface (single-elevation depth, crisp cool-blue ambient lift) */
+.glass-panel {
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.94);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.025),
+    0 12px 34px -14px rgba(29, 78, 216, 0.09);
+}
+
+.glass-sidebar {
+  background: rgba(252, 253, 255, 0.8);
+  backdrop-filter: blur(24px) saturate(155%);
+  -webkit-backdrop-filter: blur(24px) saturate(155%);
+  border-right: 1px solid rgba(203, 213, 225, 0.55);
+}
+
+.glass-header {
+  background: rgba(252, 253, 255, 0.78);
+  backdrop-filter: blur(22px) saturate(155%);
+  -webkit-backdrop-filter: blur(22px) saturate(155%);
+  border-bottom: 1px solid rgba(203, 213, 225, 0.5);
+}
+
+/* Soft recessed Kanban column track matching precision CRM reference */
+.kanban-lane {
+  background: rgba(241, 245, 251, 0.78);
+  border: 1px solid rgba(226, 232, 240, 0.8);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
