@@ -472,3 +472,49 @@ export function paginateItems<T>(
   };
 }
 
+export interface MobileWorkbenchStats {
+  pendingTodos: number;
+  overdueTodos: number;
+  activeProjects: number;
+  reviewProjects: number;
+  pendingApprovals: number;
+  processingApprovals: number;
+  avgProgress: number;
+  pendingSettlementAmount: number;
+}
+
+export function computeMobileWorkbenchStats(
+  projects: MerchantProject[],
+  orders: MerchantOrder[],
+  todos: { completed: boolean; status: string }[],
+  settlements: SettlementRecord[],
+): MobileWorkbenchStats {
+  const pendingTodos = todos.filter((t) => !t.completed).length;
+  const overdueTodos = todos.filter((t) => !t.completed && t.status === 'overdue').length;
+  const activeProjects = projects.filter((p) => p.stage !== 'completed').length;
+  const reviewProjects = projects.filter((p) => p.stage === 'review').length;
+  const readySettlements = settlements.filter((s) => s.status === 'ready').length;
+  const processingSettlements = settlements.filter((s) => s.status === 'processing').length;
+
+  const avgProgress =
+    projects.length > 0
+      ? Math.round(projects.reduce((acc, p) => acc + p.progress, 0) / projects.length)
+      : 0;
+
+  const pendingSettlementAmount = orders
+    .filter((o) => o.status === 'pending_settlement')
+    .reduce((acc, o) => acc + o.amount, 0);
+
+  return {
+    pendingTodos,
+    overdueTodos,
+    activeProjects,
+    reviewProjects,
+    pendingApprovals: readySettlements + reviewProjects,
+    processingApprovals: processingSettlements,
+    avgProgress,
+    pendingSettlementAmount,
+  };
+}
+
+

@@ -3,6 +3,7 @@ import type { ActiveView } from '../types/merchant';
 
 interface TopBarProps {
   activeView: ActiveView;
+  isProjectDetail?: boolean;
   operatorName: string;
   searchQuery: string;
   onSearchChange: (value: string) => void;
@@ -17,11 +18,13 @@ const VIEW_META: Record<ActiveView, { eyebrow: string; title: string; ctaLabel: 
   projects: { eyebrow: '商家后台 · 项目台账', title: 'B端项目整理', ctaLabel: '新建项目' },
   orders: { eyebrow: '商家后台 · 履约核销', title: '商家与订单核销', ctaLabel: '导出订单 CSV' },
   finance: { eyebrow: '商家后台 · 清分中心', title: '财务对账与结算', ctaLabel: '导出对账明细' },
+  mobile: { eyebrow: '商家后台 · 多端协同', title: '移动端 APP 体验', ctaLabel: '新建项目' },
   settings: { eyebrow: '商家后台 · 权限与参数', title: '组织与系统设置', ctaLabel: '新建项目' },
 };
 
 export function TopBar({
   activeView,
+  isProjectDetail = false,
   operatorName,
   searchQuery,
   onSearchChange,
@@ -30,8 +33,10 @@ export function TopBar({
   onExportCsv,
   onOpenSettings,
 }: TopBarProps) {
-  const meta = VIEW_META[activeView];
-  const isExportPrimary = activeView === 'orders' || activeView === 'finance';
+  const meta = isProjectDetail
+    ? { eyebrow: '商家后台 · 项目详情', title: 'B端项目详情页', ctaLabel: '新建项目' }
+    : VIEW_META[activeView];
+  const isExportPrimary = !isProjectDetail && (activeView === 'orders' || activeView === 'finance');
 
   return (
     <header className="sticky top-0 z-30 px-5 pt-4 sm:px-8 lg:px-9">

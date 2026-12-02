@@ -5,6 +5,7 @@ import {
   buildOrdersCsv,
   computeDonutSegments,
   computeFinanceSummary,
+  computeMobileWorkbenchStats,
   computeOverviewKpis,
   computeStageMovePatch,
   computeStageSummaries,
@@ -168,4 +169,22 @@ test('paginateItems slices rows accurately and clamps out-of-range pages', () =>
   assert.equal(clamped.page, 2);
   assert.equal(clamped.items.length, 2);
 });
+
+test('computeMobileWorkbenchStats derives live mobile counts from shared app state', () => {
+  const stats = computeMobileWorkbenchStats(
+    INITIAL_APP_STATE.projects,
+    INITIAL_APP_STATE.orders,
+    INITIAL_APP_STATE.todos,
+    INITIAL_APP_STATE.settlements,
+  );
+  assert.equal(stats.pendingTodos, 3);
+  assert.equal(stats.overdueTodos, 1);
+  assert.equal(stats.activeProjects, 4);
+  assert.equal(stats.reviewProjects, 1);
+  assert.equal(stats.pendingApprovals, 3);
+  assert.equal(stats.processingApprovals, 1);
+  assert.equal(stats.avgProgress, 72);
+  assert.equal(stats.pendingSettlementAmount, 510400);
+});
+
 

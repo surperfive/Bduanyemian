@@ -10,10 +10,11 @@ import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { CreateProjectModal } from './components/modals/CreateProjectModal';
 import { OrderDetailDrawer } from './components/modals/OrderDetailDrawer';
-import { ProjectDetailDrawer } from './components/modals/ProjectDetailDrawer';
 import { FinanceView } from './components/views/FinanceView';
+import { MobileAppView } from './components/views/MobileAppView';
 import { OrdersView } from './components/views/OrdersView';
 import { OverviewView } from './components/views/OverviewView';
+import { ProjectDetailView } from './components/views/ProjectDetailView';
 import { ProjectsView } from './components/views/ProjectsView';
 import { SettingsView } from './components/views/SettingsView';
 import type {
@@ -23,14 +24,25 @@ import type {
   MerchantSettings,
   NewProjectInput,
   OrderStatus,
+  ProjectActivityNotification,
+  ProjectAttachment,
+  ProjectNote,
   ProjectStage,
+  ProjectTagColor,
   TimeRange,
 } from './types/merchant';
 import {
   buildOrdersCsv,
-  computeStageMovePatch,
   getStageLabel,
 } from './utils/analytics';
+import {
+  buildAttachmentAdditionPatch,
+  buildNoteAdditionPatch,
+  buildStageTransitionPatch,
+  buildTagAdditionPatch,
+  getCurrentChineseTimeLabel,
+  hydrateProjectWithDefaults,
+} from './utils/projectDetail';
 import { loadAppState, resetAppState, saveAppState } from './utils/storage';
 
 const NEXT_STAGE: Record<ProjectStage, ProjectStage> = {
@@ -77,7 +89,7 @@ export default function App() {
   const handleCreateProject = (input: NewProjectInput) => {
     const nextNumber = 84 + state.projects.length;
     const tones: MerchantProject['ownerTone'][] = ['navy', 'cobalt', 'steel', 'slate'];
-    const newProject: MerchantProject = {
+    const newProject = hydrateProjectWithDefaults({
       id: `prj-${Date.now()}`,
       code: `PRJ-2026-0${nextNumber}`,
       name: input.name,
@@ -104,7 +116,7 @@ export default function App() {
           timestamp: '刚刚',
         },
       ],
-    };
+    });
 
     setState((prev) => ({
       ...prev,
@@ -125,13 +137,54 @@ export default function App() {
 
   const handleUpdateProject = (
     projectId: string,
-    updates: Partial<Pick<MerchantProject, 'stage' | 'progress' | 'completedTasks'>>,
+    updates: Partial<
+      Pick<
+        MerchantProject,
+        'name' | 'owner' | 'budget' | 'deadline' | 'summary' | 'stage' | 'progress' | 'completedTasks'
+      >
+    >,
   ) => {
+    const timeLabel = getCurrentChineseTimeLabel();
+    const changedKeys = Object.keys(updates).filter(
+      (k) => k !== 'completedTasks' && k !== 'stage',
+    );
+    const shouldLogTimeline =
+      updates.name !== undefined ||
+      updates.budget !== undefined ||
+      updates.deadline !== undefined ||
+      updates.summary !== undefined ||
+      updates.owner !== undefined;
+
     setState((prev) => ({
       ...prev,
-      projects: prev.projects.map((p) =>
-        p.id === projectId ? { ...p, ...updates, updatedAt: '刚刚' } : p,
-      ),
+      projects: prev.projects.map((p) => {
+        if (p.id !== projectId) return p;
+        const hydrated = hydrateProjectWithDefaults(p);
+        const ownerInitials = updates.owner ? updates.owner.slice(0, 1) : hydrated.ownerInitials;
+        const nextTimeline = shouldLogTimeline
+          ? [
+              {
+                id: `tl-upd-${Date.now()}`,
+                dayGroup: '今天' as const,
+                time: timeLabel,
+                type: 'field_update' as const,
+                actor: prev.settings.operatorName,
+                action: `${Math.max(1, changedKeys.length)} 字段被 ${prev.settings.operatorName} 更新`,
+                detail: updates.name ? `项目档案已更新：${updates.name}` : '已更新项目交付参数与预算信息',
+                keywords: ['#基础档案', '#预算交付'],
+              },
+              ...(hydrated.timeline ?? []),
+            ]
+          : hydrated.timeline;
+
+        return {
+          ...hydrated,
+          ...updates,
+          ownerInitials,
+          updatedAt: '刚刚',
+          timeline: nextTimeline,
+        };
+      }),
     }));
   };
 
@@ -139,61 +192,38 @@ export default function App() {
     const target = state.projects.find((p) => p.id === projectId);
     if (!target) return;
     const nextStage = NEXT_STAGE[target.stage];
-    const nextProgress =
-      nextStage === 'completed'
-        ? 100
-        : Math.min(95, Math.max(target.progress + 20, nextStage === 'review' ? 85 : 45));
-    const nextTasks = Math.round((nextProgress / 100) * target.totalTasks);
-
-    setState((prev) => ({
-      ...prev,
-      projects: prev.projects.map((p) =>
-        p.id === projectId
-          ? {
-              ...p,
-              stage: nextStage,
-              progress: nextProgress,
-              completedTasks: nextTasks,
-              updatedAt: '刚刚',
-            }
-          : p,
-      ),
-      activities: [
-        {
-          id: `act-${Date.now()}`,
-          actor: prev.settings.operatorName,
-          action: `推进项目阶段至 ${nextProgress}%`,
-          target: target.name,
-          timeAgo: '刚刚',
-        },
-        ...prev.activities,
-      ],
-    }));
-    showFeedback(`已推进「${target.name}」至下一阶段`);
+    if (nextStage === target.stage) return;
+    handleMoveProjectStage(projectId, nextStage);
   };
 
   const handleMoveProjectStage = (projectId: string, targetStage: ProjectStage) => {
     const target = state.projects.find((p) => p.id === projectId);
     if (!target || target.stage === targetStage) return;
-    const patch = computeStageMovePatch(target, targetStage);
 
     setState((prev) => ({
       ...prev,
-      projects: prev.projects.map((p) =>
-        p.id === projectId ? { ...p, ...patch, updatedAt: '刚刚' } : p,
-      ),
+      projects: prev.projects.map((p) => {
+        if (p.id !== projectId) return p;
+        const hydrated = hydrateProjectWithDefaults(p);
+        const patch = buildStageTransitionPatch(
+          hydrated,
+          targetStage,
+          prev.settings.operatorName,
+        );
+        return { ...hydrated, ...patch };
+      }),
       activities: [
         {
           id: `act-${Date.now()}`,
           actor: prev.settings.operatorName,
-          action: `拖拽调整项目阶段至「${getStageLabel(targetStage)}」`,
+          action: `调整项目阶段至「${getStageLabel(targetStage)}」`,
           target: target.name,
           timeAgo: '刚刚',
         },
         ...prev.activities,
       ],
     }));
-    showFeedback(`已将「${target.name}」移动至${getStageLabel(targetStage)}`);
+    showFeedback(`已将「${target.name}」切换至${getStageLabel(targetStage)}`);
   };
 
   const handleElevateProjectPriority = (projectId: string) => {
@@ -225,9 +255,14 @@ export default function App() {
       ...prev,
       projects: prev.projects.map((p) => {
         if (!idSet.has(p.id) || p.stage === 'completed') return p;
-        const nextStage = NEXT_STAGE[p.stage];
-        const patch = computeStageMovePatch(p, nextStage);
-        return { ...p, ...patch, updatedAt: '刚刚' };
+        const hydrated = hydrateProjectWithDefaults(p);
+        const nextStage = NEXT_STAGE[hydrated.stage];
+        const patch = buildStageTransitionPatch(
+          hydrated,
+          nextStage,
+          prev.settings.operatorName,
+        );
+        return { ...hydrated, ...patch };
       }),
       activities: [
         {
@@ -243,28 +278,249 @@ export default function App() {
     showFeedback(`已批量推进 ${projectIds.length} 个项目至下一阶段`);
   };
 
-  const handleAddProjectLog = (projectId: string, content: string) => {
+  const handleDeleteProject = (projectId: string) => {
+    const target = state.projects.find((p) => p.id === projectId);
+    if (!target) return;
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.filter((p) => p.id !== projectId),
+      activities: [
+        {
+          id: `act-${Date.now()}`,
+          actor: prev.settings.operatorName,
+          action: '删除了 B端项目档案',
+          target: target.name,
+          timeAgo: '刚刚',
+        },
+        ...prev.activities,
+      ],
+    }));
+    setSelectedProjectId(null);
+    showFeedback(`已删除项目「${target.name}」`);
+  };
+
+  const handleAddProjectTag = (
+    projectId: string,
+    label: string,
+    color: ProjectTagColor,
+  ): string | null => {
+    const target = state.projects.find((p) => p.id === projectId);
+    if (!target) return '项目不存在';
+    const hydrated = hydrateProjectWithDefaults(target);
+    const res = buildTagAdditionPatch(hydrated, label, color, state.settings.operatorName);
+    if (res.error || !res.tag) {
+      return res.error ?? '添加标签失败';
+    }
     setState((prev) => ({
       ...prev,
       projects: prev.projects.map((p) =>
         p.id === projectId
           ? {
-              ...p,
+              ...hydrateProjectWithDefaults(p),
+              tags: res.tags,
+              timeline: res.timeline,
               updatedAt: '刚刚',
-              logs: [
-                {
-                  id: `log-${Date.now()}`,
-                  author: prev.settings.operatorName,
-                  content,
-                  timestamp: '刚刚',
-                },
-                ...p.logs,
-              ],
             }
           : p,
       ),
     }));
-    showFeedback('已追加项目跟进记录');
+    showFeedback(`已添加标签「${res.tag.label}」`);
+    return null;
+  };
+
+  const handleRemoveProjectTag = (projectId: string, tagId: string) => {
+    const timeLabel = getCurrentChineseTimeLabel();
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) => {
+        if (p.id !== projectId) return p;
+        const hydrated = hydrateProjectWithDefaults(p);
+        const removed = (hydrated.tags ?? []).find((t) => t.id === tagId);
+        return {
+          ...hydrated,
+          tags: (hydrated.tags ?? []).filter((t) => t.id !== tagId),
+          timeline: removed
+            ? [
+                {
+                  id: `tl-rmtag-${Date.now()}`,
+                  dayGroup: '今天' as const,
+                  time: timeLabel,
+                  type: 'tag_update' as const,
+                  actor: prev.settings.operatorName,
+                  action: `标签被 ${prev.settings.operatorName} 移除`,
+                  detail: removed.label,
+                  keywords: ['#标签清理'],
+                },
+                ...(hydrated.timeline ?? []),
+              ]
+            : hydrated.timeline,
+          updatedAt: '刚刚',
+        };
+      }),
+    }));
+    showFeedback('已移除项目标签');
+  };
+
+  const handleAddProjectNote = (
+    projectId: string,
+    content: string,
+    category: ProjectNote['category'],
+    pinned: boolean,
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) => {
+        if (p.id !== projectId) return p;
+        const hydrated = hydrateProjectWithDefaults(p);
+        const res = buildNoteAdditionPatch(
+          hydrated,
+          content,
+          category,
+          prev.settings.operatorName,
+          pinned,
+        );
+        if (!res.note) return p;
+        return {
+          ...hydrated,
+          notes: res.notes,
+          timeline: res.timeline,
+          logs: [
+            {
+              id: `log-${Date.now()}`,
+              author: prev.settings.operatorName,
+              content: content.trim(),
+              timestamp: '刚刚',
+            },
+            ...hydrated.logs,
+          ],
+          updatedAt: '刚刚',
+        };
+      }),
+    }));
+    showFeedback('已发布项目备注并同步时间轴');
+  };
+
+  const handleTogglePinNote = (projectId: string, noteId: string) => {
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) => {
+        if (p.id !== projectId) return p;
+        const hydrated = hydrateProjectWithDefaults(p);
+        return {
+          ...hydrated,
+          notes: (hydrated.notes ?? []).map((n) =>
+            n.id === noteId ? { ...n, pinned: !n.pinned } : n,
+          ),
+        };
+      }),
+    }));
+  };
+
+  const handleDeleteNote = (projectId: string, noteId: string) => {
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) => {
+        if (p.id !== projectId) return p;
+        const hydrated = hydrateProjectWithDefaults(p);
+        return {
+          ...hydrated,
+          notes: (hydrated.notes ?? []).filter((n) => n.id !== noteId),
+        };
+      }),
+    }));
+    showFeedback('已删除项目备注');
+  };
+
+  const handleAddProjectNotification = (
+    projectId: string,
+    title: string,
+    channel: ProjectActivityNotification['channel'],
+    detail: string,
+    scheduledAt: string,
+  ) => {
+    const timeLabel = getCurrentChineseTimeLabel();
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) => {
+        if (p.id !== projectId) return p;
+        const hydrated = hydrateProjectWithDefaults(p);
+        const newItem: ProjectActivityNotification = {
+          id: `noti-${Date.now()}`,
+          title,
+          channel,
+          detail,
+          scheduledAt,
+          status: 'pending',
+        };
+        return {
+          ...hydrated,
+          notifications: [newItem, ...(hydrated.notifications ?? [])],
+          timeline: [
+            {
+              id: `tl-noti-${Date.now()}`,
+              dayGroup: '今天' as const,
+              time: timeLabel,
+              type: 'workflow_notice' as const,
+              actor: prev.settings.operatorName,
+              action: `新增了${channel}`,
+              detail: `${title}（${scheduledAt}）`,
+              keywords: ['#通知及活动'],
+            },
+            ...(hydrated.timeline ?? []),
+          ],
+          updatedAt: '刚刚',
+        };
+      }),
+    }));
+    showFeedback('已创建项目协同活动');
+  };
+
+  const handleToggleProjectNotification = (projectId: string, notificationId: string) => {
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) => {
+        if (p.id !== projectId) return p;
+        const hydrated = hydrateProjectWithDefaults(p);
+        return {
+          ...hydrated,
+          notifications: (hydrated.notifications ?? []).map((item) =>
+            item.id === notificationId
+              ? { ...item, status: item.status === 'done' ? 'pending' : 'done' }
+              : item,
+          ),
+        };
+      }),
+    }));
+  };
+
+  const handleAddProjectAttachment = (
+    projectId: string,
+    name: string,
+    category: ProjectAttachment['category'],
+    fileType: ProjectAttachment['fileType'],
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) => {
+        if (p.id !== projectId) return p;
+        const hydrated = hydrateProjectWithDefaults(p);
+        const res = buildAttachmentAdditionPatch(
+          hydrated,
+          name,
+          category,
+          fileType,
+          prev.settings.operatorName,
+        );
+        if (!res.file) return p;
+        return {
+          ...hydrated,
+          files: res.files,
+          timeline: res.timeline,
+          updatedAt: '刚刚',
+        };
+      }),
+    }));
+    showFeedback('已上传并归档项目文件');
   };
 
   const handleToggleTodo = (todoId: string) => {
@@ -400,8 +656,11 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <div className="flex min-h-screen w-full text-slate-900">
         <Sidebar
-          activeView={activeView}
-          onSelectView={setActiveView}
+          activeView={selectedProject ? 'projects' : activeView}
+          onSelectView={(nextView) => {
+            setSelectedProjectId(null);
+            setActiveView(nextView);
+          }}
           activeProjectCount={activeProjectCount}
           pendingOrderCount={pendingOrderCount}
           readySettlementCount={readySettlementCount}
@@ -416,78 +675,124 @@ export default function App() {
         <div className="flex min-w-0 flex-1 flex-col">
           <TopBar
             activeView={activeView}
+            isProjectDetail={Boolean(selectedProject)}
             operatorName={state.settings.operatorName}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
             onOpenMobileMenu={() => setMobileMenuOpen(true)}
             onPrimaryAction={() => setCreateModalOpen(true)}
             onExportCsv={handleExportCsv}
-            onOpenSettings={() => setActiveView('settings')}
+            onOpenSettings={() => {
+              setSelectedProjectId(null);
+              setActiveView('settings');
+            }}
           />
 
           <main className="mx-auto w-full max-w-[1440px] flex-1 px-5 py-6 sm:px-8 lg:px-9">
             <motion.div
-              key={activeView}
+              key={selectedProject ? `detail-${selectedProject.id}` : activeView}
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
             >
-              {activeView === 'overview' && (
-                <OverviewView
-                  projects={state.projects}
-                  orders={state.orders}
-                  todos={state.todos}
-                  activities={state.activities}
-                  timeRange={timeRange}
-                  onTimeRangeChange={setTimeRange}
-                  searchQuery={searchQuery}
-                  onSelectProject={(project) => setSelectedProjectId(project.id)}
-                  onOpenCreateProject={() => setCreateModalOpen(true)}
-                  onNavigateView={setActiveView}
-                  onToggleTodo={handleToggleTodo}
-                  onAddTodo={handleAddTodo}
-                  onDeleteTodo={handleDeleteTodo}
-                />
-              )}
-
-              {activeView === 'projects' && (
-                <ProjectsView
-                  projects={state.projects}
-                  searchQuery={searchQuery}
-                  onClearSearch={() => setSearchQuery('')}
-                  onSelectProject={(project) => setSelectedProjectId(project.id)}
-                  onOpenCreateProject={() => setCreateModalOpen(true)}
-                  onAdvanceStage={handleAdvanceProjectStage}
-                  onMoveStage={handleMoveProjectStage}
-                  onElevatePriority={handleElevateProjectPriority}
-                  onBatchAdvance={handleBatchAdvanceProjects}
-                />
-              )}
-
-              {activeView === 'orders' && (
-                <OrdersView
-                  orders={state.orders}
-                  searchQuery={searchQuery}
-                  onClearSearch={() => setSearchQuery('')}
+              {selectedProject ? (
+                <ProjectDetailView
+                  project={selectedProject}
+                  linkedOrders={state.orders.filter((o) => o.projectCode === selectedProject.code)}
+                  operatorName={state.settings.operatorName}
+                  onBack={() => setSelectedProjectId(null)}
+                  onChangeStage={handleMoveProjectStage}
+                  onUpdateProject={handleUpdateProject}
+                  onDeleteProject={handleDeleteProject}
+                  onAddTag={handleAddProjectTag}
+                  onRemoveTag={handleRemoveProjectTag}
+                  onAddNote={handleAddProjectNote}
+                  onTogglePinNote={handleTogglePinNote}
+                  onDeleteNote={handleDeleteNote}
+                  onAddNotification={handleAddProjectNotification}
+                  onToggleNotification={handleToggleProjectNotification}
+                  onAddAttachment={handleAddProjectAttachment}
                   onSelectOrder={(order) => setSelectedOrderId(order.id)}
-                  onBatchSettle={handleBatchSettleOrders}
+                  onNotify={showFeedback}
                 />
-              )}
+              ) : (
+                <>
+                  {activeView === 'overview' && (
+                    <OverviewView
+                      projects={state.projects}
+                      orders={state.orders}
+                      todos={state.todos}
+                      activities={state.activities}
+                      timeRange={timeRange}
+                      onTimeRangeChange={setTimeRange}
+                      searchQuery={searchQuery}
+                      onSelectProject={(project) => setSelectedProjectId(project.id)}
+                      onOpenCreateProject={() => setCreateModalOpen(true)}
+                      onNavigateView={setActiveView}
+                      onToggleTodo={handleToggleTodo}
+                      onAddTodo={handleAddTodo}
+                      onDeleteTodo={handleDeleteTodo}
+                    />
+                  )}
 
-              {activeView === 'finance' && (
-                <FinanceView
-                  settlements={state.settlements}
-                  searchQuery={searchQuery}
-                  onExecuteSettlement={handleExecuteSettlement}
-                />
-              )}
+                  {activeView === 'projects' && (
+                    <ProjectsView
+                      projects={state.projects}
+                      searchQuery={searchQuery}
+                      onClearSearch={() => setSearchQuery('')}
+                      onSelectProject={(project) => setSelectedProjectId(project.id)}
+                      onOpenCreateProject={() => setCreateModalOpen(true)}
+                      onAdvanceStage={handleAdvanceProjectStage}
+                      onMoveStage={handleMoveProjectStage}
+                      onElevatePriority={handleElevateProjectPriority}
+                      onBatchAdvance={handleBatchAdvanceProjects}
+                    />
+                  )}
 
-              {activeView === 'settings' && (
-                <SettingsView
-                  settings={state.settings}
-                  onSaveSettings={handleSaveSettings}
-                  onResetDemoData={handleResetDemoData}
-                />
+                  {activeView === 'orders' && (
+                    <OrdersView
+                      orders={state.orders}
+                      searchQuery={searchQuery}
+                      onClearSearch={() => setSearchQuery('')}
+                      onSelectOrder={(order) => setSelectedOrderId(order.id)}
+                      onBatchSettle={handleBatchSettleOrders}
+                    />
+                  )}
+
+                  {activeView === 'finance' && (
+                    <FinanceView
+                      settlements={state.settlements}
+                      searchQuery={searchQuery}
+                      onExecuteSettlement={handleExecuteSettlement}
+                    />
+                  )}
+
+                  {activeView === 'mobile' && (
+                    <MobileAppView
+                      projects={state.projects}
+                      orders={state.orders}
+                      todos={state.todos}
+                      settlements={state.settlements}
+                      settings={state.settings}
+                      onToggleTodo={handleToggleTodo}
+                      onAddTodo={handleAddTodo}
+                      onExecuteSettlement={handleExecuteSettlement}
+                      onAdvanceProjectStage={handleAdvanceProjectStage}
+                      onSelectProject={(project) => setSelectedProjectId(project.id)}
+                      onOpenCreateProject={() => setCreateModalOpen(true)}
+                      onNavigateDesktop={setActiveView}
+                      onExportCsv={handleExportCsv}
+                    />
+                  )}
+
+                  {activeView === 'settings' && (
+                    <SettingsView
+                      settings={state.settings}
+                      onSaveSettings={handleSaveSettings}
+                      onResetDemoData={handleResetDemoData}
+                    />
+                  )}
+                </>
               )}
             </motion.div>
           </main>
@@ -498,13 +803,6 @@ export default function App() {
           open={createModalOpen}
           onClose={() => setCreateModalOpen(false)}
           onCreate={handleCreateProject}
-        />
-
-        <ProjectDetailDrawer
-          project={selectedProject}
-          onClose={() => setSelectedProjectId(null)}
-          onUpdateProject={handleUpdateProject}
-          onAddLog={handleAddProjectLog}
         />
 
         <OrderDetailDrawer

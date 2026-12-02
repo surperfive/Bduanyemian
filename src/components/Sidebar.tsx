@@ -5,6 +5,7 @@ import {
   ReceiptText,
   Settings,
   ShoppingBag,
+  Smartphone,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -54,6 +55,7 @@ export function Sidebar({
 
   const opsItems: NavItemConfig[] = [
     { id: 'finance', label: '财务结算', icon: ReceiptText, count: readySettlementCount },
+    { id: 'mobile', label: '移动端 APP', icon: Smartphone },
     { id: 'settings', label: '系统设置', icon: Settings },
   ];
 
@@ -118,35 +120,27 @@ export function Sidebar({
     <div className="flex h-full flex-col justify-between px-4 py-6">
       <div>
         {/* Brand Identity */}
-        <div className="flex items-center justify-between px-2.5 pb-7">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span
-              aria-hidden="true"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#0F2447] to-[#2563EB] text-white shadow-xs"
-            >
-              <svg viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="none">
-                <path
-                  d="M4 15.5C4 11.5 7.5 8 12.5 8C16.2 8 19 9.8 20.5 12.5C18.8 11.9 17.2 12 15.6 13C14 14 12.6 15.8 9.2 15.8C7.1 15.8 5.2 15.7 4 15.5Z"
-                  fill="currentColor"
-                />
-                <path
-                  d="M5.5 18.2H18.5"
-                  stroke="#93C5FD"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </span>
-            <span className="text-[17px] font-bold tracking-tight text-[#0F1E3C] whitespace-nowrap">
-              蓝鲸商枢
-            </span>
-          </div>
+        <div className="flex items-center justify-between gap-2 px-1 pb-6">
+          <button
+            type="button"
+            onClick={() => handleNavigate('overview')}
+            aria-label="蓝鲸商枢 · 返回经营看板"
+            className="flex min-w-0 flex-1 items-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40"
+          >
+            <img
+              src="/assets/aistudio/bluewhale-hub-logo_7264e537.svg"
+              alt="蓝鲸商枢 BLUEWHALE HUB"
+              className={`h-auto max-w-full object-contain object-left select-none ${
+                showClose ? 'w-[178px]' : 'w-[200px]'
+              }`}
+            />
+          </button>
           {showClose && (
             <button
               type="button"
               onClick={onCloseMobile}
               aria-label="关闭导航菜单"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200/60 hover:text-slate-900 lg:hidden"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200/60 hover:text-slate-900 lg:hidden"
             >
               <X className="h-5 w-5" />
             </button>

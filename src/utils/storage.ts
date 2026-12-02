@@ -1,5 +1,6 @@
 import { INITIAL_APP_STATE } from '../data/seedData';
 import type { AppState } from '../types/merchant';
+import { hydrateProjectWithDefaults } from './projectDetail';
 
 const STORAGE_KEY = 'lanjing_b2b_merchant_state_v1';
 
@@ -19,8 +20,11 @@ export function loadAppState(): AppState {
     ) {
       return INITIAL_APP_STATE;
     }
+    const seedById = new Map(INITIAL_APP_STATE.projects.map((p) => [p.id, p]));
     return {
-      projects: parsed.projects,
+      projects: parsed.projects.map((project) =>
+        hydrateProjectWithDefaults(project, seedById.get(project.id)),
+      ),
       orders: parsed.orders,
       todos: parsed.todos,
       settlements: parsed.settlements,
